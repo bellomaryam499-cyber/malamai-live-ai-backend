@@ -11,7 +11,9 @@ const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 app.disable("x-powered-by");
 app.use(express.json({ limit: "20kb" }));
-app.use(express.static(path.join(__dirname, "public")));
+
+// Serve the existing HTML application from the repository root.
+app.use(express.static(__dirname));
 
 const buckets = new Map();
 
@@ -53,6 +55,10 @@ app.get("/health", (_req, res) => {
     status: "ok",
     service: "MalamAI Live AI Backend"
   });
+});
+
+app.get("/", (_req, res) => {
+  res.sendFile(path.join(__dirname, "index.html"));
 });
 
 app.post("/api/ai-agent", async (req, res) => {
