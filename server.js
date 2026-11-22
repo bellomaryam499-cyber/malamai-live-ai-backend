@@ -1,4 +1,5 @@
 import express from "express";
+import { Pool } from "pg";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -9,14 +10,26 @@ const MODEL = process.env.OPENAI_MODEL || "gpt-4.1-mini";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
+// Neon PostgreSQL connection
+const pool = process.env.DATABASE_URL
+  ? new Pool({
+      connectionString: process.env.DATABASE_URL,
+      ssl: { rejectUnauthorized: false },
+      max: 5,
+      idleTimeoutMillis: 30000,
+      connectionTimeoutMillis: 10000
+    })
+  : null;
+
 app.disable("x-powered-by");
 app.use(express.json({ limit: "20kb" }));
 
-// Serve the existing HTML application from the repository root.
+// Serve the existing MalamAI application
 app.use(express.static(__dirname));
 
 const buckets = new Map();
 
+// API rate limiting
 app.use("/api/", (req, res, next) => {
   const ip = req.ip || "unknown";
   const now = Date.now();
@@ -39,6 +52,7 @@ app.use("/api/", (req, res, next) => {
   next();
 });
 
+// Detect likely personal information
 function hasLikelyPersonalData(text) {
   const patterns = [
     /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/i,
@@ -50,6 +64,7 @@ function hasLikelyPersonalData(text) {
   return patterns.some(pattern => pattern.test(text));
 }
 
+// General health check
 app.get("/health", (_req, res) => {
   res.json({
     status: "ok",
@@ -57,10 +72,38 @@ app.get("/health", (_req, res) => {
   });
 });
 
+// Database connection health check
+app.get("/health/database", async (_req, res) => {
+  if (!pool) {
+    return res.status(503).json({
+      status: "not_configured",
+      database: "Neon PostgreSQL"
+    });
+  }
+
+  try {
+    await pool.query("SELECT 1");
+
+    return res.json({
+      status: "connected",
+      database: "Neon PostgreSQL"
+    });
+  } catch (error) {
+    console.error("Database connection check failed.");
+
+    return res.status(503).json({
+      status: "unavailable",
+      database: "Neon PostgreSQL"
+    });
+  }
+});
+
+// Main application page
 app.get("/", (_req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
 
+// MalamAI AI teaching assistant
 app.post("/api/ai-agent", async (req, res) => {
   try {
     if (!API_KEY) {
@@ -178,6 +221,21 @@ app.post("/api/ai-agent", async (req, res) => {
   }
 });
 
-app.listen(PORT, () => {
+// Start server
+const server = app.listen(PORT, () => {
   console.log("MalamAI backend listening on port " + PORT);
 });
+
+// Graceful shutdown
+async function shutdown() {
+  server.close(async () => {
+    if (pool) {
+      await pool.end().catch(() => {});
+    }
+
+    process.exit(0);
+  });
+}
+
+process.on("SIGTERM", shutdown);
+process.on("SIGINT", shutdown);
