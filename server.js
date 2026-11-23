@@ -88,17 +88,27 @@ app.get("/health/database", async (_req, res) => {
       status: "connected",
       database: "Neon PostgreSQL"
     });
+
   } catch (error) {
-    console.error("Database connection check failed.");
+    console.error("Database connection check failed:", {
+      name: error?.name || "UnknownError",
+      code: error?.code || null,
+      message: error?.message || "No error message",
+      severity: error?.severity || null,
+      detail: error?.detail || null,
+      hint: error?.hint || null,
+      where: error?.where || null,
+      syscall: error?.syscall || null,
+      address: error?.address || null,
+      port: error?.port || null
+    });
 
     return res.status(503).json({
       status: "unavailable",
       database: "Neon PostgreSQL"
     });
   }
-});
-
-// Main application page
+});// Main application page
 app.get("/", (_req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
