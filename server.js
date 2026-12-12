@@ -1,3 +1,4 @@
+
 import express from "express";
 import { Pool } from "pg";
 import path from "node:path";
@@ -108,7 +109,40 @@ app.get("/health/database", async (_req, res) => {
       database: "Neon PostgreSQL"
     });
   }
-});// Main application page
+});
+
+// Verify MalamAI database tables
+app.get("/health/database/tables", async (_req, res) => {
+  if (!pool) {
+    return res.status(503).json({
+      status: "not_configured"
+    });
+  }
+
+  try {
+    const result = await pool.query(`
+      SELECT COUNT(*)::int AS total_tables
+      FROM information_schema.tables
+      WHERE table_schema = 'public'
+      AND table_type = 'BASE TABLE'
+    `);
+
+    return res.json({
+      status: "connected",
+      database: "Neon PostgreSQL",
+      total_tables: result.rows[0].total_tables
+    });
+
+  } catch (error) {
+    console.error("Table verification failed:", error.message);
+
+    return res.status(503).json({
+      status: "unavailable"
+    });
+  }
+});
+
+// Main application page
 app.get("/", (_req, res) => {
   res.sendFile(path.join(__dirname, "index.html"));
 });
