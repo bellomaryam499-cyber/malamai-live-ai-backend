@@ -1,6 +1,8 @@
 
 import express from "express";
 import { Pool } from "pg";
+import bcrypt from "bcryptjs";
+import { randomBytes } from "node:crypto";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -89,19 +91,11 @@ app.get("/health/database", async (_req, res) => {
       status: "connected",
       database: "Neon PostgreSQL"
     });
-
   } catch (error) {
     console.error("Database connection check failed:", {
       name: error?.name || "UnknownError",
       code: error?.code || null,
-      message: error?.message || "No error message",
-      severity: error?.severity || null,
-      detail: error?.detail || null,
-      hint: error?.hint || null,
-      where: error?.where || null,
-      syscall: error?.syscall || null,
-      address: error?.address || null,
-      port: error?.port || null
+      message: error?.message || "No error message"
     });
 
     return res.status(503).json({
@@ -132,13 +126,234 @@ app.get("/health/database/tables", async (_req, res) => {
       database: "Neon PostgreSQL",
       total_tables: result.rows[0].total_tables
     });
-
   } catch (error) {
     console.error("Table verification failed:", error.message);
 
     return res.status(503).json({
       status: "unavailable"
     });
+  }
+});
+
+// School and Proprietor registration
+app.post("/api/register-school", async (req, res) => {
+  if (!pool) {
+    return res.status(503).json({
+      error: "Database service is not configured."
+    });
+  }
+
+  const {
+    fullName,
+    email,
+    password,
+    schoolName,
+    countryCode,
+    region,
+    district,
+    town,
+    timezone
+  } = req.body || {};
+
+  // Validate required fields
+  if (
+    typeof fullName !== "string" ||
+    typeof email !== "string" ||
+    typeof password !== "string" ||
+    typeof schoolName !== "string" ||
+    typeof countryCode !== "string"
+  ) {
+    return res.status(400).json({
+      error: "Complete all required registration fields."
+    });
+  }
+
+  const cleanName = fullName.trim();
+  const cleanEmail = email.trim().toLowerCase();
+  const cleanSchoolName = schoolName.trim();
+  const cleanCountryCode = countryCode.trim().toUpperCase();
+
+  if (
+    cleanName.length < 2 ||
+    cleanName.length > 150 ||
+    cleanSchoolName.length < 2 ||
+    cleanSchoolName.length > 200
+  ) {
+    return res.status(400).json({
+      error: "Enter a valid full name and school name."
+    });
+  }
+
+  if (
+    cleanEmail.length > 254 ||
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(cleanEmail)
+  ) {
+    return res.status(400).json({
+      error: "Enter a valid email address."
+    });
+  }
+
+  if (password.length < 10 || password.length > 72) {
+    return res.status(400).json({
+      error: "Password must contain between 10 and 72 characters."
+    });
+  }
+
+  if (!/^[A-Z]{2}$/.test(cleanCountryCode)) {
+    return res.status(400).json({
+      error: "Country code must contain two letters, such as NG or AE."
+    });
+  }
+
+  const optionalText = value => {
+    if (value === undefined || value === null || value === "") {
+      return null;
+    }
+
+    if (typeof value !== "string" || value.trim().length > 150) {
+      return undefined;
+    }
+
+    return value.trim();
+  };
+
+  const cleanRegion = optionalText(region);
+  const cleanDistrict = optionalText(district);
+  const cleanTown = optionalText(town);
+  const cleanTimezone = optionalText(timezone) || "UTC";
+
+  if (
+    cleanRegion === undefined ||
+    cleanDistrict === undefined ||
+    cleanTown === undefined ||
+    cleanTimezone === undefined
+  ) {
+    return res.status(400).json({
+      error: "One or more location fields are invalid."
+    });
+  }
+
+  let client;
+
+  try {
+    // Hash password before database insertion
+    const passwordHash = await bcrypt.hash(password, 12);
+
+    client = await pool.connect();
+
+    await client.query("BEGIN");
+
+    // Generate a unique school registration code
+    const schoolCode =
+      "MAL-" +
+      cleanCountryCode +
+      "-" +
+      randomBytes(5).toString("hex").toUpperCase();
+
+    // Create school
+    const schoolResult = await client.query(
+      `INSERT INTO schools (
+        school_code,
+        official_name,
+        country_code,
+        region,
+        district,
+        town,
+        timezone
+      )
+      VALUES ($1, $2, $3, $4, $5, $6, $7)
+      RETURNING id, school_code, official_name`,
+      [
+        schoolCode,
+        cleanSchoolName,
+        cleanCountryCode,
+        cleanRegion,
+        cleanDistrict,
+        cleanTown,
+        cleanTimezone
+      ]
+    );
+
+    const school = schoolResult.rows[0];
+
+    // Create Proprietor account in pending status
+    const userResult = await client.query(
+      `INSERT INTO users (
+        email,
+        password_hash,
+        full_name,
+        account_status
+      )
+      VALUES ($1, $2, $3, 'pending')
+      RETURNING id, email, full_name, account_status`,
+      [
+        cleanEmail,
+        passwordHash,
+        cleanName
+      ]
+    );
+
+    const user = userResult.rows[0];
+
+    // Create Proprietor membership in pending status
+    await client.query(
+      `INSERT INTO school_memberships (
+        school_id,
+        user_id,
+        role,
+        status
+      )
+      VALUES ($1, $2, 'Proprietor', 'pending')`,
+      [
+        school.id,
+        user.id
+      ]
+    );
+
+    await client.query("COMMIT");
+
+    return res.status(201).json({
+      status: "pending",
+      message: "School registration submitted successfully. Verification is required before account activation.",
+      school: {
+        id: school.id,
+        schoolCode: school.school_code,
+        officialName: school.official_name
+      },
+      proprietor: {
+        id: user.id,
+        fullName: user.full_name,
+        email: user.email,
+        accountStatus: user.account_status,
+        role: "Proprietor",
+        membershipStatus: "pending"
+      }
+    });
+
+  } catch (error) {
+    if (client) {
+      await client.query("ROLLBACK").catch(() => {});
+    }
+
+    if (error?.code === "23505") {
+      return res.status(409).json({
+        error: "This email or registration code is already in use."
+      });
+    }
+
+    console.error("School registration failed:", {
+      code: error?.code || null,
+      message: error?.message || "Unknown error"
+    });
+
+    return res.status(500).json({
+      error: "Registration could not be completed. Please try again."
+    });
+
+  } finally {
+    if (client) {
+      client.release();
+    }
   }
 });
 
