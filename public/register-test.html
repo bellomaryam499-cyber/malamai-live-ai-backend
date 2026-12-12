@@ -1,0 +1,88 @@
+
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>MalamAI Registration Test</title>
+</head>
+<body>
+
+<h2>MalamAI School Registration Test</h2>
+
+<form id="form">
+  <label>Full Name</label>
+  <input name="fullName" required>
+
+  <br><br>
+
+  <label>Email</label>
+  <input name="email" type="email" required>
+
+  <br><br>
+
+  <label>Password</label>
+  <input name="password" type="password" minlength="10" required>
+
+  <br><br>
+
+  <label>School Name</label>
+  <input name="schoolName" required>
+
+  <br><br>
+
+  <label>Country Code</label>
+  <input name="countryCode" value="NG" maxlength="2" required>
+
+  <br><br>
+
+  <label>Region</label>
+  <input name="region">
+
+  <br><br>
+
+  <label>District</label>
+  <input name="district">
+
+  <br><br>
+
+  <label>Town</label>
+  <input name="town">
+
+  <br><br>
+
+  <button type="submit">Test Registration</button>
+</form>
+
+<pre id="result">Waiting...</pre>
+
+<script>
+document.getElementById("form").addEventListener("submit", async function(e) {
+  e.preventDefault();
+
+  const data = Object.fromEntries(new FormData(this).entries());
+  const result = document.getElementById("result");
+
+  result.textContent = "Connecting...";
+
+  try {
+    const response = await fetch(
+      "https://malamai-live-ai-backend.onrender.com/api/register-school",
+      {
+        method: "POST",
+        headers: {"Content-Type": "application/json"},
+        body: JSON.stringify(data)
+      }
+    );
+
+    const answer = await response.json();
+    result.textContent = JSON.stringify(answer, null, 2);
+
+  } catch(error) {
+    result.textContent = "Connection error: " + error.message;
+  }
+});
+</script>
+
+</body>
+</html>
