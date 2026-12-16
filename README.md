@@ -127,4 +127,4 @@ School registration intentionally creates a pending account. A trusted administr
 AI use and review
 The AI endpoint is an assistant for drafting teaching-support content. AI-generated lesson material, questions and explanations must be checked by a qualified teacher against the approved curriculum before classroom use. Do not submit identifiable pupil information or confidential school records to the AI endpoint.
 Current release status
-This bundle is suitable for controlled prototype demonstrations with dummy data. It is not yet certified or declared production-ready. Complete the database migration review, security tests, workflow tests and cross-device verification before using it with a real school community.
+This bundle is suitable for controlled prototype demonstrations with dummy data. It is not yet certified or declared production-ready. Complete the database migration review, security tests, workflow tests and cross-device verification before using it with a real school community
